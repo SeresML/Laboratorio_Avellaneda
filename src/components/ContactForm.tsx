@@ -35,31 +35,53 @@ export default function ContactForm({ title = "Escribinos", context, showMap = t
     setError("");
 
     try {
-      // Envío directo con FormSubmit (llega correo de activación "Activate Form" la primera vez)
-      const res = await fetch(`https://formsubmit.co/ajax/${site.email}`, {
+      // 1. API propia de formularios de Seres (apimails): guarda la consulta y manda el mail.
+      //    Los destinatarios los define el servidor (formulario "laboratorio_avellaneda_contacto").
+      let res = await fetch("https://apimails.examenespreocupacionales.com.ar/api/v1/submit", {
         method: "POST",
+        signal: AbortSignal.timeout(10000),
         headers: {
           "Content-Type": "application/json",
           Accept: "application/json",
         },
         body: JSON.stringify({
-          _subject: `[Laboratorio Avellaneda] Consulta web: ${data.nombre || "Paciente"}`,
-          _replyto: data.email,
-          _cc: site.ccEmail,
-          _template: "table",
-          _captcha: "false",
-          "Nombre y Apellido": data.nombre,
-          "Teléfono": data.telefono,
-          "Correo Electrónico": data.email,
-          "Consulta": data.mensaje,
+          formulario: "laboratorio_avellaneda_contacto",
+          nombre: data.nombre,
+          telefono: data.telefono,
+          email: data.email,
+          mensaje: data.mensaje,
           ...(context ? { "Origen / Sección": context } : {}),
         }),
-      });
+      }).catch(() => null);
+
+      // 2. Respaldo: si la API no respondió, el envío anterior por FormSubmit
+      //    (si rechazó los datos o hubo demasiados envíos, se muestra su error y no se reintenta)
+      if (!res || (!res.ok && ![400, 413, 429].includes(res.status))) {
+        res = await fetch(`https://formsubmit.co/ajax/${site.email}`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: JSON.stringify({
+            _subject: `[Laboratorio Avellaneda] Consulta web: ${data.nombre || "Paciente"}`,
+            _replyto: data.email,
+            _cc: site.ccEmail,
+            _template: "table",
+            _captcha: "false",
+            "Nombre y Apellido": data.nombre,
+            "Teléfono": data.telefono,
+            "Correo Electrónico": data.email,
+            "Consulta": data.mensaje,
+            ...(context ? { "Origen / Sección": context } : {}),
+          }),
+        });
+      }
 
       const json = await res.json().catch(() => ({}));
 
       if (!res.ok) {
-        throw new Error(json.message || "No pudimos enviar el mensaje.");
+        throw new Error(json.error || json.message || "No pudimos enviar el mensaje.");
       }
 
       form.reset();
